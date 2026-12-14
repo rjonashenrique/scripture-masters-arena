@@ -8,8 +8,6 @@ import {
   Trophy, Swords, Medal, Award, Target, Siren, LineChart, Megaphone, Settings, ScrollText, Menu, History,
   Bell, Calendar, Coins, Flag,
 } from 'lucide-react';
-import { toast } from 'sonner';
-import { supabase } from '@/integrations/supabase/client';
 import { ROLE_LABELS, useAdminRole } from '@/hooks/useAdminRole';
 import DashboardTab from '@/components/admin/DashboardTab';
 import UsersTab from '@/components/admin/UsersTab';
@@ -83,7 +81,7 @@ const SECTIONS: Section[] = [
 
 export default function AdminPage() {
   const navigate = useNavigate();
-  const { roles, loading, adminExists, refresh, isStaff, canManageUsers, canManageContent, canManageSettings } = useAdminRole();
+  const { roles, loading, isStaff, canManageUsers, canManageContent, canManageSettings } = useAdminRole();
   const [current, setCurrent] = useState<SectionId>('dashboard');
 
   const allowed = SECTIONS.filter((s) =>
@@ -92,13 +90,6 @@ export default function AdminPage() {
       : s.need === 'content' ? canManageContent
       : canManageSettings,
   );
-
-  const claimAdmin = async () => {
-    const { error } = await (supabase.rpc as any)('claim_admin');
-    if (error) return toast.error('Não foi possível: ' + error.message);
-    toast.success('Você agora é administrador!');
-    refresh();
-  };
 
   if (loading) {
     return (
@@ -114,11 +105,8 @@ export default function AdminPage() {
         <ShieldCheck size={48} className="text-secondary" />
         <h1 className="text-xl font-bold font-display text-foreground">Painel Admin</h1>
         <p className="text-sm text-muted-foreground max-w-sm">
-          {adminExists
-            ? 'Você não tem permissão para acessar esta área.'
-            : 'Nenhum administrador definido. Torne-se o primeiro administrador.'}
+          Você não tem permissão para acessar esta área. Um administrador existente precisa liberar seu acesso.
         </p>
-        {!adminExists && <Button onClick={claimAdmin}>Tornar-me administrador</Button>}
         <Button variant="ghost" onClick={() => navigate('/')}><ArrowLeft size={16} /> Voltar</Button>
       </div>
     );

@@ -57,6 +57,13 @@
       "when": 1797240766207,
       "tag": "0007_index_verified_rounds_and_optimize_battle_policy",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797241178788,
+      "tag": "0008_secure_selected_game_and_role_rules",
+      "breakpoints": true
     }
   ]
 }

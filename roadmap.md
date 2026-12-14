@@ -1,7 +1,8 @@
 # Correções de segurança selecionadas
 
-- [x] Validar respostas do quiz no servidor antes de conceder XP pessoal e de clã.
-- [x] Impedir que estatísticas competitivas sejam alteradas diretamente pelo navegador.
-- [x] Vincular batalhas aos participantes e limitar a leitura a eles e à equipe.
-- [x] Integrar os fluxos de quiz e batalha às validações.
-- [x] Testar regras e fluxos; atualizar somente os quatro alertas selecionados.
+- [x] Confirmar e corrigir acesso administrativo e consulta pública de papéis.
+- [x] Corrigir permissões e progresso de clãs, igrejas e convites.
+- [x] Impedir pontuações inventadas em quiz, batalhas, torneios, campeonatos e desafios.
+- [x] Proteger conteúdo da Jornada Bíblica antes do login.
+- [x] Revisar alertas de administradores/editores que decorrem de permissões intencionais.
+- [x] Testar as regras alteradas e atualizar somente os 32 alertas selecionados.

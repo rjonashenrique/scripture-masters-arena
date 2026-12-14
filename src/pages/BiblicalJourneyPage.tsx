@@ -4,7 +4,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, BookOpen, Check, CheckCircle2, ChevronRight, Circle, LockKeyhole, RotateCcw, Trophy, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
-import { biblicalJourney } from '@/data/biblicalJourney';
+import type { JourneyChapter } from '@/data/biblicalJourney';
+import { supabase } from '@/integrations/supabase/client';
 
 type JourneyProgress = {
   completedChapters: number[];
@@ -34,6 +35,10 @@ export default function BiblicalJourneyPage() {
   const { user } = useAuth();
   const [progress, setProgress] = useState<JourneyProgress>(emptyProgress);
   const [loading, setLoading] = useState(true);
+  const [journey, setJourney] = useState<JourneyChapter[]>([]);
+  const [contentLoading, setContentLoading] = useState(true);
+  const [contentError, setContentError] = useState(false);
+  const [contentAttempt, setContentAttempt] = useState(0);
   const [storageError, setStorageError] = useState(false);
   const [activeChapter, setActiveChapter] = useState<number | null>(null);
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -42,19 +47,19 @@ export default function BiblicalJourneyPage() {
   const [reviewMode, setReviewMode] = useState(false);
   const [lessonResult, setLessonResult] = useState<{ correct: number; total: number } | null>(null);
 
-  const currentChapter = biblicalJourney.find((chapter) => chapter.id === activeChapter) ?? null;
+  const currentChapter = journey.find((chapter) => chapter.id === activeChapter) ?? null;
   const lessonQuestions = useMemo(() => {
     if (reviewMode) {
       const missed = new Set(progress.missedQuestionIds);
-      return biblicalJourney.flatMap((chapter) => chapter.questions).filter((q) => missed.has(q.id));
+      return journey.flatMap((chapter) => chapter.questions).filter((q) => missed.has(q.id));
     }
     return currentChapter?.questions ?? [];
-  }, [currentChapter, progress.missedQuestionIds, reviewMode]);
+  }, [currentChapter, journey, progress.missedQuestionIds, reviewMode]);
   const currentQuestion = lessonQuestions[questionIndex] ?? null;
   const correctCount = lessonQuestions.reduce((total, q) => total + (answers[q.id] === q.answer ? 1 : 0), 0);
   const completedCount = progress.completedChapters.length;
-  const percent = Math.round((completedCount / biblicalJourney.length) * 100);
-  const unlockedThrough = Math.min(biblicalJourney.length, completedCount + 1);
+  const percent = journey.length ? Math.round((completedCount / journey.length) * 100) : 0;
+  const unlockedThrough = Math.min(journey.length, completedCount + 1);
 
   const loadProgress = useCallback(() => {
     setLoading(true);
@@ -66,7 +71,7 @@ export default function BiblicalJourneyPage() {
       } else {
         const parsed = JSON.parse(raw) as Partial<JourneyProgress>;
         setProgress({
-          completedChapters: Array.isArray(parsed.completedChapters) ? parsed.completedChapters.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= biblicalJourney.length) : [],
+          completedChapters: Array.isArray(parsed.completedChapters) ? parsed.completedChapters.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= journey.length) : [],
           missedQuestionIds: Array.isArray(parsed.missedQuestionIds) ? parsed.missedQuestionIds.filter((id): id is string => typeof id === 'string') : [],
           lastStudyDate: typeof parsed.lastStudyDate === 'string' ? parsed.lastStudyDate : '',
           streakDays: Number.isFinite(parsed.streakDays) ? Math.max(0, Number(parsed.streakDays)) : 0,
@@ -77,11 +82,33 @@ export default function BiblicalJourneyPage() {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, journey.length]);
 
   useEffect(() => {
     loadProgress();
   }, [loadProgress]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!user) {
+      setJourney([]);
+      setContentLoading(false);
+      return;
+    }
+    setContentLoading(true);
+    setContentError(false);
+    void supabase.functions.invoke('journey-content').then(({ data, error }) => {
+      if (cancelled) return;
+      const chapters = (data as { chapters?: JourneyChapter[] } | null)?.chapters;
+      if (error || !Array.isArray(chapters) || chapters.length === 0) {
+        setContentError(true);
+      } else {
+        setJourney(chapters);
+      }
+      setContentLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [user, contentAttempt]);
 
   const persistProgress = (next: JourneyProgress) => {
     setProgress(next);
@@ -159,9 +186,20 @@ export default function BiblicalJourneyPage() {
     setLessonResult(null);
   };
 
-  if (loading) {
+  if (loading || contentLoading) {
     return <main className="min-h-screen bg-gradient-hero flex items-center justify-center p-6" aria-live="polite">
       <div className="glass-card p-6 text-center"><div className="mx-auto mb-3 h-9 w-9 rounded-full border-2 border-secondary border-t-transparent animate-spin" /><p className="text-sm text-muted-foreground">Carregando sua Jornada Bíblica…</p></div>
+    </main>;
+  }
+
+  if (contentError) {
+    return <main className="min-h-screen bg-gradient-hero p-5 pt-12">
+      <button onClick={() => navigate('/')} className="mb-5 flex items-center gap-2 text-sm text-muted-foreground"><ArrowLeft size={18} /> Voltar ao início</button>
+      <section className="glass-card p-6 text-center" role="alert">
+        <p className="text-3xl mb-3">📖</p><h1 className="text-lg font-bold text-foreground mb-2">Não foi possível carregar a Jornada</h1>
+        <p className="text-sm text-muted-foreground mb-4">Entre na sua conta e tente novamente. Seu progresso salvo não será apagado.</p>
+        <button onClick={() => setContentAttempt((attempt) => attempt + 1)} className="rounded-xl bg-gradient-primary px-5 py-3 font-bold text-primary-foreground">Tentar novamente</button>
+      </section>
     </main>;
   }
 
@@ -235,7 +273,7 @@ export default function BiblicalJourneyPage() {
         <div className="space-y-3">
           {progress.missedQuestionIds.length > 0 && <button onClick={beginReview} className="w-full rounded-xl border border-border py-3 font-bold text-foreground">Revisar respostas erradas ({progress.missedQuestionIds.length})</button>}
           <button onClick={exitLesson} className="w-full rounded-xl bg-gradient-primary py-3 font-bold text-primary-foreground">Voltar à Jornada</button>
-          {!reviewMode && currentChapter && currentChapter.id < biblicalJourney.length && <button onClick={() => beginLesson(currentChapter.id + 1)} disabled={currentChapter.id + 1 > Math.min(biblicalJourney.length, progress.completedChapters.length + 1)} className="w-full rounded-xl bg-muted py-3 font-bold text-foreground disabled:opacity-50">Próximo capítulo →</button>}
+          {!reviewMode && currentChapter && currentChapter.id < journey.length && <button onClick={() => beginLesson(currentChapter.id + 1)} disabled={currentChapter.id + 1 > Math.min(journey.length, progress.completedChapters.length + 1)} className="w-full rounded-xl bg-muted py-3 font-bold text-foreground disabled:opacity-50">Próximo capítulo →</button>}
         </div>
       </section>
     </main>;
@@ -249,10 +287,10 @@ export default function BiblicalJourneyPage() {
         <div className="rounded-xl glass-card px-3 py-2 text-center"><p className="text-sm font-extrabold text-foreground">{progress.streakDays} 🔥</p><p className="text-[10px] text-muted-foreground">dias</p></div>
       </header>
       <section className="glass-card mb-5 p-4">
-        <div className="mb-3 flex items-center justify-between gap-3"><div><p className="text-xs text-muted-foreground">Sua caminhada</p><p className="text-lg font-extrabold text-gradient-gold">{completedCount} de {biblicalJourney.length} capítulos</p></div><Trophy className="text-secondary" size={25} /></div>
+        <div className="mb-3 flex items-center justify-between gap-3"><div><p className="text-xs text-muted-foreground">Sua caminhada</p><p className="text-lg font-extrabold text-gradient-gold">{completedCount} de {journey.length} capítulos</p></div><Trophy className="text-secondary" size={25} /></div>
         <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Progresso geral da Jornada" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><div className="h-full rounded-full bg-gradient-gold transition-all" style={{ width: `${percent}%` }} /></div>
         <p className="mt-2 text-right text-xs text-muted-foreground">{percent}% concluído</p>
-        <button onClick={() => beginLesson(Math.min(biblicalJourney.length, completedCount + 1))} className="mt-4 w-full rounded-xl bg-gradient-primary py-3 font-bold text-primary-foreground">▶ Continuar Jornada</button>
+        <button onClick={() => beginLesson(Math.min(journey.length, completedCount + 1))} className="mt-4 w-full rounded-xl bg-gradient-primary py-3 font-bold text-primary-foreground">▶ Continuar Jornada</button>
         {progress.missedQuestionIds.length > 0 && <button onClick={beginReview} className="mt-2 w-full rounded-xl border border-border py-2.5 text-sm font-semibold text-foreground">Revisar {progress.missedQuestionIds.length} pergunta(s) errada(s)</button>}
       </section>
 
@@ -260,7 +298,7 @@ export default function BiblicalJourneyPage() {
 
       <div className="relative space-y-3">
         <div aria-hidden className="absolute bottom-8 left-[27px] top-8 w-0.5 bg-border" />
-        {biblicalJourney.map((chapter) => {
+        {journey.map((chapter) => {
           const done = progress.completedChapters.includes(chapter.id);
           const unlocked = chapter.id <= unlockedThrough;
           return <motion.button key={chapter.id} whileTap={unlocked ? { scale: 0.985 } : undefined} disabled={!unlocked} onClick={() => beginLesson(chapter.id)} className={`relative flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${done ? 'border-success/40 bg-success/5' : unlocked ? 'glass-card border-secondary/30' : 'border-border bg-background/20 opacity-65'}`}>

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { PlayerStats, getStats, saveStats } from '@/lib/gameStore';
@@ -27,27 +27,6 @@ export interface Profile {
   active_title?: string;
 }
 
-function statsToProfile(stats: PlayerStats): Partial<Profile> {
-  return {
-    total_answered: stats.totalAnswered,
-    total_correct: stats.totalCorrect,
-    total_points: stats.totalPoints,
-    best_streak: stats.bestStreak,
-    current_streak: stats.currentStreak,
-    streak_days: stats.streakDays,
-    last_play_date: stats.lastPlayDate,
-    easy_answered: stats.easyAnswered,
-    easy_correct: stats.easyCorrect,
-    medium_answered: stats.mediumAnswered,
-    medium_correct: stats.mediumCorrect,
-    hard_answered: stats.hardAnswered,
-    hard_correct: stats.hardCorrect,
-    total_time_ms: stats.totalTimeMs,
-    achievements: stats.achievements,
-    completed_lessons: stats.completedLessons,
-  };
-}
-
 function profileToStats(profile: Profile): PlayerStats {
   return {
     totalAnswered: profile.total_answered,
@@ -74,6 +53,7 @@ export function useProfile() {
   const { user } = useAuth();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const localProgress = useRef<PlayerStats | null>(null);
 
   const fetchProfile = useCallback(async () => {
     if (!user) {
@@ -82,6 +62,7 @@ export function useProfile() {
       return;
     }
 
+    localProgress.current = getStats();
     const { data, error } = await supabase
       .from('profiles')
       .select('*')
@@ -90,14 +71,19 @@ export function useProfile() {
 
     if (!error && data) {
       const p: Profile = {
-        ...(data as any),
-        achievements: Array.isArray(data.achievements) ? data.achievements as string[] : [],
-        completed_lessons: Array.isArray(data.completed_lessons) ? data.completed_lessons as number[] : [],
-        titles: Array.isArray((data as any).titles) ? ((data as any).titles as string[]) : [],
-        active_title: (data as any).active_title || '',
+        ...data,
+        achievements: Array.isArray(data.achievements)
+          ? data.achievements.filter((item): item is string => typeof item === 'string')
+          : [],
+        completed_lessons: Array.isArray(data.completed_lessons)
+          ? data.completed_lessons.filter((item): item is number => typeof item === 'number')
+          : [],
+        titles: Array.isArray(data.titles)
+          ? data.titles.filter((item): item is string => typeof item === 'string')
+          : [],
+        active_title: data.active_title || '',
       };
       setProfile(p);
-      // Sync to localStorage as well
       saveStats(profileToStats(p));
     }
     setLoading(false);
@@ -107,32 +93,27 @@ export function useProfile() {
     fetchProfile();
   }, [fetchProfile]);
 
-  const syncStats = useCallback(async (stats: PlayerStats) => {
-    if (!user) return;
-    const updates = statsToProfile(stats);
-    await supabase
-      .from('profiles')
-      .update(updates)
-      .eq('id', user.id);
-    // Refresh local
-    fetchProfile();
-  }, [user, fetchProfile]);
-
-  // Migrate localStorage stats to DB on first login
-  const migrateLocalStats = useCallback(async () => {
-    if (!user || !profile) return;
-    const localStats = getStats();
-    // Only migrate if local has more data
-    if (localStats.totalAnswered > profile.total_answered) {
-      await syncStats(localStats);
-    }
-  }, [user, profile, syncStats]);
-
+  // Apenas progresso não competitivo pode ser importado do dispositivo.
+  // Pontos, respostas, sequências e demais estatísticas vêm de partidas validadas.
   useEffect(() => {
-    if (profile) {
-      migrateLocalStats();
-    }
-  }, [profile?.id]);
+    if (!user || !profile || !localProgress.current) return;
 
-  return { profile, loading, syncStats, fetchProfile };
+    const local = localProgress.current;
+    localProgress.current = null;
+    const achievements = [...new Set([...profile.achievements, ...local.achievements])];
+    const completedLessons = [...new Set([...profile.completed_lessons, ...local.completedLessons])];
+    const changed = achievements.length !== profile.achievements.length
+      || completedLessons.length !== profile.completed_lessons.length;
+
+    if (!changed) return;
+    const merged = { ...profile, achievements, completed_lessons: completedLessons };
+    setProfile(merged);
+    saveStats(profileToStats(merged));
+    void supabase
+      .from('profiles')
+      .update({ achievements, completed_lessons: completedLessons })
+      .eq('id', user.id);
+  }, [profile, user]);
+
+  return { profile, loading, fetchProfile };
 }

@@ -221,12 +221,15 @@ export type Database = {
           current_question: number
           id: string
           player1_answers: NonNullable<Json>
+          player1_id: string | null
           player1_name: string
           player1_score: number
           player2_answers: NonNullable<Json>
+          player2_id: string | null
           player2_name: string | null
           player2_score: number
           question_ids: NonNullable<Json>
+          started_at: string | null
           status: string
           updated_at: string
         }
@@ -237,12 +240,15 @@ export type Database = {
           current_question?: number
           id?: string
           player1_answers?: NonNullable<Json>
+          player1_id?: string | null
           player1_name: string
           player1_score?: number
           player2_answers?: NonNullable<Json>
+          player2_id?: string | null
           player2_name?: string | null
           player2_score?: number
           question_ids?: NonNullable<Json>
+          started_at?: string | null
           status?: string
           updated_at?: string
         }
@@ -252,16 +258,34 @@ export type Database = {
           current_question?: number
           id?: string
           player1_answers?: NonNullable<Json>
+          player1_id?: string | null
           player1_name?: string
           player1_score?: number
           player2_answers?: NonNullable<Json>
+          player2_id?: string | null
           player2_name?: string | null
           player2_score?: number
           question_ids?: NonNullable<Json>
+          started_at?: string | null
           status?: string
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "battles_player1_id_fkey"
+            columns: ["player1_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "battles_player2_id_fkey"
+            columns: ["player2_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       challenge_contribution_log: {
         Row: {
@@ -862,6 +886,54 @@ export type Database = {
         }
         Relationships: []
       }
+      game_reward_receipts: {
+        Row: {
+          clan_claimed_at: string | null
+          correct_answers: number
+          created_at: string
+          duration_ms: number
+          game_id: string
+          id: string
+          player_claimed_at: string | null
+          source: string
+          total_questions: number
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          clan_claimed_at?: string | null
+          correct_answers: number
+          created_at?: string
+          duration_ms: number
+          game_id: string
+          id?: string
+          player_claimed_at?: string | null
+          source: string
+          total_questions: number
+          user_id: string
+        }
+        Update: {
+          clan_claimed_at?: string | null
+          correct_answers?: number
+          created_at?: string
+          duration_ms?: number
+          game_id?: string
+          id?: string
+          player_claimed_at?: string | null
+          source?: string
+          total_questions?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "game_reward_receipts_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       moderation_reports: {
         Row: {
           category: string
@@ -1151,6 +1223,63 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      quiz_rounds: {
+        Row: {
+          answers: NonNullable<Json>
+          completed_at: string | null
+          correct_answers: number
+          id: string
+          mode: string
+          question_ids: NonNullable<Json>
+          question_started_at: string
+          score: number
+          started_at: string
+          status: string
+          total_questions: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          answers?: NonNullable<Json>
+          completed_at?: string | null
+          correct_answers?: number
+          id?: string
+          mode: string
+          question_ids: NonNullable<Json>
+          question_started_at?: string
+          score?: number
+          started_at?: string
+          status?: string
+          total_questions: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          answers?: NonNullable<Json>
+          completed_at?: string | null
+          correct_answers?: number
+          id?: string
+          mode?: string
+          question_ids?: NonNullable<Json>
+          question_started_at?: string
+          score?: number
+          started_at?: string
+          status?: string
+          total_questions?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quiz_rounds_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       shop_bundle_items: {
         Row: {
@@ -1731,6 +1860,15 @@ export type Database = {
         }
         Returns: undefined
       }
+      _record_profile_answer: {
+        Args: {
+          p_correct: boolean
+          p_difficulty: string
+          p_time_ms: number
+          p_user_id: string
+        }
+        Returns: number
+      }
       accept_clan_application: {
         Args: { p_request_id: string }
         Returns: undefined
@@ -1960,6 +2098,7 @@ export type Database = {
         Returns: undefined
       }
       finish_battle: { Args: { p_battle_id: string }; Returns: undefined }
+      finish_quiz_round: { Args: { p_round_id: string }; Returns: Json }
       gen_invite_code: { Args: Record<PropertyKey, never>; Returns: string }
       get_admin_metrics: { Args: Record<PropertyKey, never>; Returns: Json }
       get_church_stats: {
@@ -2110,6 +2249,10 @@ export type Database = {
         Returns: boolean
       }
       start_battle_royale: { Args: { p_room_id: string }; Returns: undefined }
+      start_quiz_round: {
+        Args: { p_mode: string; p_question_ids: Json }
+        Returns: string
+      }
       submit_battle_answer: {
         Args: {
           p_answer: number
@@ -2122,6 +2265,10 @@ export type Database = {
       submit_battle_royale_answer: {
         Args: { p_answer: number; p_room_id: string }
         Returns: undefined
+      }
+      submit_quiz_answer: {
+        Args: { p_answer: number; p_question_index: number; p_round_id: string }
+        Returns: Json
       }
       submit_tournament_score: {
         Args: { p_match_id: string; p_score: number }

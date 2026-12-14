@@ -1,9 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, Clock, CheckCircle2, XCircle } from 'lucide-react';
+import { ArrowLeft, Clock, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 import { questions, Question, Category } from '@/data/questions';
-import { recordAnswer, getStats } from '@/lib/gameStore';
+import { recordAnswer } from '@/lib/gameStore';
 import { useProfile } from '@/hooks/useProfile';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -26,7 +26,7 @@ export default function QuizPage() {
   const [searchParams] = useSearchParams();
   const mode = searchParams.get('mode') || 'classic';
   const categoryFilter = searchParams.get('category') as Category | null;
-  const { syncStats } = useProfile();
+  const { fetchProfile } = useProfile();
   const { user } = useAuth();
 
   const [quizQuestions, setQuizQuestions] = useState<Question[]>([]);
@@ -38,7 +38,10 @@ export default function QuizPage() {
   const [timeLeft, setTimeLeft] = useState(10);
   const [questionStartTime, setQuestionStartTime] = useState(Date.now());
   const [finished, setFinished] = useState(false);
-  const [roundStart, setRoundStart] = useState(Date.now());
+  const [roundId, setRoundId] = useState<string | null>(null);
+  const [roundError, setRoundError] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
+  const pendingAnswer = useRef<PromiseLike<boolean> | null>(null);
 
   useEffect(() => {
     let filtered = categoryFilter
@@ -47,12 +50,34 @@ export default function QuizPage() {
     filtered = shuffleArray(filtered).slice(0, 10);
     setQuizQuestions(filtered);
     setQuestionStartTime(Date.now());
-    setRoundStart(Date.now());
   }, [categoryFilter]);
+
+  useEffect(() => {
+    setRoundId(null);
+    setRoundError(false);
+    pendingAnswer.current = null;
+    if (!user || quizQuestions.length === 0) return;
+
+    let cancelled = false;
+    void supabase.rpc('start_quiz_round', {
+      p_question_ids: quizQuestions.map((q) => q.id),
+      p_mode: mode === 'challenge' ? 'challenge' : 'quiz',
+    }).then(({ data, error }) => {
+      if (cancelled) return;
+      if (error || !data) {
+        setRoundError(true);
+        toast.error('Não foi possível iniciar uma rodada validada. Tente novamente.');
+      } else {
+        setRoundId(data);
+      }
+    });
+
+    return () => { cancelled = true; };
+  }, [user, quizQuestions, mode]);
 
   // Timer for challenge mode
   useEffect(() => {
-    if (mode !== 'challenge' || showResult || finished || quizQuestions.length === 0) return;
+    if (mode !== 'challenge' || showResult || finished || quizQuestions.length === 0 || (user && !roundId)) return;
     setTimeLeft(10);
     const interval = setInterval(() => {
       setTimeLeft((prev) => {
@@ -66,27 +91,50 @@ export default function QuizPage() {
     }, 1000);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentIndex, mode, showResult, finished, quizQuestions.length]);
+  }, [currentIndex, mode, showResult, finished, quizQuestions.length, roundId, user]);
+
+  const submitVerifiedAnswer = useCallback((answerIndex: number) => {
+    if (!user) {
+      pendingAnswer.current = Promise.resolve(true);
+      return;
+    }
+    if (!roundId) {
+      pendingAnswer.current = Promise.resolve(false);
+      return;
+    }
+
+    pendingAnswer.current = supabase.rpc('submit_quiz_answer', {
+      p_round_id: roundId,
+      p_question_index: currentIndex,
+      p_answer: answerIndex,
+    }).then(({ error }) => {
+      if (error) {
+        toast.error('Não foi possível registrar a resposta. Tente novamente.');
+        return false;
+      }
+      return true;
+    });
+  }, [user, roundId, currentIndex]);
 
   const handleTimeout = useCallback(() => {
-    if (showResult || quizQuestions.length === 0) return;
+    if (showResult || quizQuestions.length === 0 || (user && !roundId)) return;
     const q = quizQuestions[currentIndex];
     recordAnswer(false, q.difficulty, 10000);
     setSelected(-1);
     setShowResult(true);
-  }, [currentIndex, showResult, quizQuestions]);
+    submitVerifiedAnswer(-1);
+  }, [currentIndex, showResult, quizQuestions, user, roundId, submitVerifiedAnswer]);
 
   const handleSelect = (optionIndex: number) => {
-    if (showResult) return;
+    if (showResult || (user && !roundId)) return;
     const q = quizQuestions[currentIndex];
     const timeMs = Date.now() - questionStartTime;
     const correct = optionIndex === q.correct;
 
     setSelected(optionIndex);
     setShowResult(true);
-
-    const stats = recordAnswer(correct, q.difficulty, timeMs);
-
+    recordAnswer(correct, q.difficulty, timeMs);
+    submitVerifiedAnswer(optionIndex);
 
     if (correct) {
       const pts = q.difficulty === 'easy' ? 10 : q.difficulty === 'medium' ? 20 : 40;
@@ -96,33 +144,90 @@ export default function QuizPage() {
     }
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
+    if (advancing) return;
+    setAdvancing(true);
+
+    if (pendingAnswer.current) {
+      const saved = await pendingAnswer.current;
+      pendingAnswer.current = null;
+      if (!saved) {
+        setAdvancing(false);
+        return;
+      }
+    }
+
     if (currentIndex + 1 >= quizQuestions.length) {
-      setFinished(true);
-      // Sync stats to database
-      syncStats(getStats());
-      // XP do clã (validado no backend)
       if (user) {
-        awardPlayerXp(mode === 'challenge' ? 'challenge' : 'quiz', correctCount, quizQuestions.length, Date.now() - roundStart).then((r) => {
+        if (!roundId) {
+          setAdvancing(false);
+          return;
+        }
+        const { data, error } = await supabase.rpc('finish_quiz_round', {
+          p_round_id: roundId,
+        });
+        if (error || !data) {
+          toast.error('Não foi possível finalizar a rodada. Tente novamente.');
+          setAdvancing(false);
+          return;
+        }
+
+        const result = data as {
+          correct_answers: number;
+          total_questions: number;
+          score: number;
+          duration_ms: number;
+        };
+        const verifiedCorrect = Number(result.correct_answers);
+        const source = mode === 'challenge' ? 'challenge' : 'quiz';
+        setCorrectCount(verifiedCorrect);
+        setScore(Number(result.score));
+        setFinished(true);
+        void fetchProfile();
+        void awardPlayerXp(source, verifiedCorrect, Number(result.total_questions), Number(result.duration_ms)).then((r) => {
           if (r && r.granted > 0) toast.success(`⭐ +${r.granted} XP pessoal`);
         });
-        awardClanXp(correctCount, quizQuestions.length, mode === 'challenge' ? 'challenge' : 'quiz').then((res) => {
-
-          if (res && res.granted > 0) {
-            toast.success(`+${res.granted} XP para o seu clã!`);
-          }
+        void awardClanXp(verifiedCorrect, Number(result.total_questions), source).then((res) => {
+          if (res && res.granted > 0) toast.success(`+${res.granted} XP para o seu clã!`);
         });
+      } else {
+        setFinished(true);
       }
-
     } else {
       setCurrentIndex((i) => i + 1);
       setSelected(null);
       setShowResult(false);
       setQuestionStartTime(Date.now());
     }
+    setAdvancing(false);
   };
 
   if (quizQuestions.length === 0) return null;
+
+  if (user && !roundId) {
+    return (
+      <div className="min-h-screen bg-gradient-hero flex flex-col items-center justify-center px-5 text-center">
+        {!roundError && <Loader2 size={36} className="text-primary animate-spin mb-4" />}
+        <h2 className="text-xl font-bold font-display text-foreground mb-2">
+          {roundError ? 'Não foi possível iniciar a rodada' : 'Preparando sua rodada...'}
+        </h2>
+        <p className="text-sm text-muted-foreground mb-6">
+          {roundError ? 'Verifique sua conexão e tente novamente.' : 'Suas respostas serão validadas com segurança.'}
+        </p>
+        {roundError && (
+          <button
+            onClick={() => setQuizQuestions((current) => [...current])}
+            className="w-full max-w-sm py-3 rounded-xl bg-gradient-primary text-primary-foreground font-bold mb-3"
+          >
+            Tentar Novamente
+          </button>
+        )}
+        <button onClick={() => navigate('/')} className="text-sm text-muted-foreground underline">
+          Voltar ao Início
+        </button>
+      </div>
+    );
+  }
 
   if (finished) {
     return (
@@ -144,7 +249,7 @@ export default function QuizPage() {
           </p>
           <div className="space-y-3">
             <button
-              onClick={() => { setFinished(false); setCurrentIndex(0); setScore(0); setCorrectCount(0); setSelected(null); setShowResult(false); setQuizQuestions(shuffleArray(categoryFilter ? questions.filter(q => q.category === categoryFilter) : [...questions]).slice(0, 10)); setQuestionStartTime(Date.now()); setRoundStart(Date.now()); }}
+              onClick={() => { setFinished(false); setCurrentIndex(0); setScore(0); setCorrectCount(0); setSelected(null); setShowResult(false); setRoundId(null); setRoundError(false); setAdvancing(false); pendingAnswer.current = null; setQuizQuestions(shuffleArray(categoryFilter ? questions.filter(q => q.category === categoryFilter) : [...questions]).slice(0, 10)); setQuestionStartTime(Date.now()); }}
               className="w-full py-3 rounded-xl bg-gradient-primary text-primary-foreground font-bold"
             >
               Jogar Novamente
@@ -298,9 +403,10 @@ export default function QuizPage() {
           >
             <button
               onClick={handleNext}
-              className="w-full py-4 rounded-xl bg-gradient-primary text-primary-foreground font-bold text-base"
+              disabled={advancing}
+              className="w-full py-4 rounded-xl bg-gradient-primary text-primary-foreground font-bold text-base disabled:opacity-60"
             >
-              {currentIndex + 1 >= quizQuestions.length ? 'Ver Resultado' : 'Próxima Pergunta'}
+              {advancing ? 'Salvando...' : currentIndex + 1 >= quizQuestions.length ? 'Ver Resultado' : 'Próxima Pergunta'}
             </button>
           </motion.div>
         )}

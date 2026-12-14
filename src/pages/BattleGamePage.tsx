@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Clock, CheckCircle2, XCircle, Copy, Loader2, Swords } from 'lucide-react';
@@ -39,6 +39,7 @@ export default function BattleGamePage() {
   const [myAnswers, setMyAnswers] = useState<number[]>([]);
   const [finished, setFinished] = useState(false);
   const [roundStart] = useState(Date.now());
+  const pendingAnswer = useRef<PromiseLike<boolean> | null>(null);
 
   // Fetch battle data
   useEffect(() => {
@@ -68,7 +69,7 @@ export default function BattleGamePage() {
         table: 'battles',
         filter: `id=eq.${id}`,
       }, (payload) => {
-        const data = payload.new as any;
+        const data = payload.new as unknown as BattleRow;
         setBattle({
           ...data,
           player1_answers: (data.player1_answers || []) as number[],
@@ -112,12 +113,19 @@ export default function BattleGamePage() {
     const newScore = myScore + points;
     setMyScore(newScore);
 
-    await (supabase.rpc as any)('submit_battle_answer', {
+    pendingAnswer.current = supabase.rpc('submit_battle_answer', {
       p_battle_id: id,
       p_player_num: playerNum,
       p_question_index: currentIndex,
       p_answer: answerIndex,
+    }).then(({ error }) => {
+      if (error) {
+        toast.error('Não foi possível registrar sua resposta. Tente novamente.');
+        return false;
+      }
+      return true;
     });
+    await pendingAnswer.current;
   };
 
 
@@ -135,8 +143,13 @@ export default function BattleGamePage() {
     submitAnswer(optionIndex, points);
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
     if (!battle) return;
+    if (pendingAnswer.current) {
+      const saved = await pendingAnswer.current;
+      pendingAnswer.current = null;
+      if (!saved) return;
+    }
     if (currentIndex + 1 >= battle.question_ids.length) {
       setFinished(true);
       const correctCount = myAnswers.reduce((acc, ans, i) => {
@@ -154,7 +167,7 @@ export default function BattleGamePage() {
         // Check if both finished
         const otherAnswers = playerNum === 1 ? battle.player2_answers : battle.player1_answers;
         if (otherAnswers.length >= battle.question_ids.length) {
-          (supabase.rpc as any)('finish_battle', { p_battle_id: battle.id });
+          void supabase.rpc('finish_battle', { p_battle_id: battle.id });
         }
       }
     } else {

@@ -43,6 +43,13 @@
       "when": 1793589999250,
       "tag": "0005_church_members_policy_no_recursion",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797236149057,
+      "tag": "0006_verify_game_rewards_and_battle_participants",
+      "breakpoints": true
     }
   ]
 }

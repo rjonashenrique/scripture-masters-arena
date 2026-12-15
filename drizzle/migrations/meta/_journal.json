@@ -71,6 +71,13 @@
       "when": 1797322767831,
       "tag": "0009_lock_role_writes_and_admin_claim",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797335473209,
+      "tag": "0010_close_selected_invite_shop_staff_and_tournament_gaps",
+      "breakpoints": true
     }
   ]
 }

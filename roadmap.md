@@ -1,8 +1,8 @@
-# Correções de segurança selecionadas
+# Selected security fixes
 
-- [x] Desativar a autoatribuição do primeiro administrador.
-- [x] Confirmar que pontuações do perfil só mudam por ações verificadas.
-- [x] Impedir que administradores alterem papéis diretamente na tabela.
-- [x] Entregar perguntas e respostas do quiz somente após login, sem quebrar quiz, batalhas ou importação administrativa.
-- [x] Confirmar que a Jornada continua disponível somente após login.
-- [x] Validar as cinco correções e atualizar somente os alertas selecionados.
+- [x] Verify the previously fixed clan, church, battle, role, and reward findings remain closed.
+- [x] Invalidate clan invitations when their issuer no longer belongs to the clan.
+- [x] Enforce shop item stock and eligibility when purchasing bundles.
+- [x] Remove suspended or banned staff access to administrative data.
+- [x] Prevent administrators from editing tournament registration rules directly.
+- [x] Test the changed rules, run project checks, and update only the selected findings.

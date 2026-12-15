@@ -1,8 +1,8 @@
 # Correções de segurança selecionadas
 
-- [x] Confirmar e corrigir acesso administrativo e consulta pública de papéis.
-- [x] Corrigir permissões e progresso de clãs, igrejas e convites.
-- [x] Impedir pontuações inventadas em quiz, batalhas, torneios, campeonatos e desafios.
-- [x] Proteger conteúdo da Jornada Bíblica antes do login.
-- [x] Revisar alertas de administradores/editores que decorrem de permissões intencionais.
-- [x] Testar as regras alteradas e atualizar somente os 32 alertas selecionados.
+- [x] Desativar a autoatribuição do primeiro administrador.
+- [x] Confirmar que pontuações do perfil só mudam por ações verificadas.
+- [x] Impedir que administradores alterem papéis diretamente na tabela.
+- [x] Entregar perguntas e respostas do quiz somente após login, sem quebrar quiz, batalhas ou importação administrativa.
+- [x] Confirmar que a Jornada continua disponível somente após login.
+- [x] Validar as cinco correções e atualizar somente os alertas selecionados.

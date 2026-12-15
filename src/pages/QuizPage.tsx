@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, Clock, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
-import { questions, Question, Category } from '@/data/questions';
+import type { Question, Category } from '@/data/questions';
+import { useQuizQuestions } from '@/hooks/useQuizQuestions';
 import { recordAnswer } from '@/lib/gameStore';
 import { useProfile } from '@/hooks/useProfile';
 import { supabase } from '@/integrations/supabase/client';
@@ -28,6 +29,7 @@ export default function QuizPage() {
   const categoryFilter = searchParams.get('category') as Category | null;
   const { fetchProfile } = useProfile();
   const { user } = useAuth();
+  const { questions, loading: questionsLoading, error: questionsError, retry: retryQuestions } = useQuizQuestions();
 
   const [quizQuestions, setQuizQuestions] = useState<Question[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -44,13 +46,14 @@ export default function QuizPage() {
   const pendingAnswer = useRef<PromiseLike<boolean> | null>(null);
 
   useEffect(() => {
+    if (questions.length === 0) return;
     let filtered = categoryFilter
       ? questions.filter((q) => q.category === categoryFilter)
       : [...questions];
     filtered = shuffleArray(filtered).slice(0, 10);
     setQuizQuestions(filtered);
     setQuestionStartTime(Date.now());
-  }, [categoryFilter]);
+  }, [categoryFilter, questions]);
 
   useEffect(() => {
     setRoundId(null);
@@ -201,6 +204,21 @@ export default function QuizPage() {
     }
     setAdvancing(false);
   };
+
+  if (questionsLoading) {
+    return <div className="min-h-screen bg-gradient-hero flex items-center justify-center"><Loader2 size={32} className="text-primary animate-spin" /></div>;
+  }
+
+  if (questionsError) {
+    return (
+      <div className="min-h-screen bg-gradient-hero flex flex-col items-center justify-center px-5 text-center">
+        <h2 className="text-xl font-bold font-display text-foreground mb-2">Não foi possível carregar as perguntas</h2>
+        <p className="text-sm text-muted-foreground mb-6">Verifique sua conexão e tente novamente.</p>
+        <button onClick={retryQuestions} className="w-full max-w-sm py-3 rounded-xl bg-gradient-primary text-primary-foreground font-bold mb-3">Tentar Novamente</button>
+        <button onClick={() => navigate('/')} className="text-sm text-muted-foreground underline">Voltar ao Início</button>
+      </div>
+    );
+  }
 
   if (quizQuestions.length === 0) return null;
 

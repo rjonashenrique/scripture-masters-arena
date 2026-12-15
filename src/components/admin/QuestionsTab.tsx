@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { Plus, Pencil, Archive, ArchiveRestore, DownloadCloud, Search, Sparkles, Check, Trash2 } from 'lucide-react';
-import { questions as staticQuestions } from '@/data/questions';
+import { loadQuestions } from '@/lib/questionContent';
 
 const CATEGORIES = ['Antigo Testamento', 'Novo Testamento', 'Vida de Jesus', 'Personagens da Bíblia', 'Milagres de Jesus', 'Profetas', 'Conhecimento Geral'];
 
@@ -123,6 +123,13 @@ export default function QuestionsTab() {
 
   const importFromApp = async () => {
     setImporting(true);
+    let staticQuestions;
+    try {
+      staticQuestions = await loadQuestions();
+    } catch {
+      setImporting(false);
+      return toast.error('Não foi possível carregar as perguntas do app');
+    }
     const rows = staticQuestions.map((q) => ({
       id: q.id,
       correct_answer: q.correct,

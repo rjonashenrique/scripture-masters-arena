@@ -1,4 +1,4 @@
-import { questions, Question } from '@/data/questions';
+import type { Question } from '@/data/questions';
 
 export function generateBattleCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -9,11 +9,11 @@ export function generateBattleCode(): string {
   return code;
 }
 
-export function selectBattleQuestions(count = 10): number[] {
+export function selectBattleQuestions(questions: Question[], count = 10): number[] {
   const shuffled = [...questions].sort(() => Math.random() - 0.5);
-  return shuffled.slice(0, count).map(q => q.id);
+  return shuffled.slice(0, count).map((question) => question.id);
 }
 
-export function getQuestionById(id: number): Question | undefined {
-  return questions.find(q => q.id === id);
+export function getQuestionById(questions: Question[], id: number): Question | undefined {
+  return questions.find((question) => question.id === id);
 }

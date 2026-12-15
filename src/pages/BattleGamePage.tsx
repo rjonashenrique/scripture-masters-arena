@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Clock, CheckCircle2, XCircle, Copy, Loader2, Swords } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { getQuestionById } from '@/lib/battleUtils';
-import { Question } from '@/data/questions';
+import { useQuizQuestions } from '@/hooks/useQuizQuestions';
 import { toast } from 'sonner';
 import { awardClanXp } from '@/hooks/useClan';
 import { awardPlayerXp } from '@/hooks/usePlayerLevel';
@@ -29,6 +29,7 @@ export default function BattleGamePage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const playerNum = searchParams.get('player') === '2' ? 2 : 1;
+  const { questions, loading: questionsLoading, error: questionsError, retry: retryQuestions } = useQuizQuestions();
 
   const [battle, setBattle] = useState<BattleRow | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -84,7 +85,7 @@ export default function BattleGamePage() {
 
   // Timer
   useEffect(() => {
-    if (!battle || battle.status === 'waiting' || showResult || finished) return;
+    if (!battle || battle.status === 'waiting' || showResult || finished || questionsLoading || questionsError) return;
     setTimeLeft(15);
     const interval = setInterval(() => {
       setTimeLeft(prev => {
@@ -97,7 +98,7 @@ export default function BattleGamePage() {
       });
     }, 1000);
     return () => clearInterval(interval);
-  }, [currentIndex, battle?.status, showResult, finished]);
+  }, [currentIndex, battle?.status, showResult, finished, questionsLoading, questionsError]);
 
   const handleTimeout = useCallback(() => {
     if (showResult) return;
@@ -132,7 +133,7 @@ export default function BattleGamePage() {
   const handleSelect = (optionIndex: number) => {
     if (showResult || !battle) return;
     const questionIds = battle.question_ids;
-    const q = getQuestionById(questionIds[currentIndex]);
+    const q = getQuestionById(questions, questionIds[currentIndex]);
     if (!q) return;
 
     const correct = optionIndex === q.correct;
@@ -153,7 +154,7 @@ export default function BattleGamePage() {
     if (currentIndex + 1 >= battle.question_ids.length) {
       setFinished(true);
       const correctCount = myAnswers.reduce((acc, ans, i) => {
-        const q = getQuestionById(battle.question_ids[i]);
+        const q = getQuestionById(questions, battle.question_ids[i]);
         return acc + (q && ans === q.correct ? 1 : 0);
       }, 0);
       awardPlayerXp('battle', correctCount, battle.question_ids.length, Date.now() - roundStart).then((r) => {
@@ -218,7 +219,17 @@ export default function BattleGamePage() {
     );
   }
 
-  if (!battle || battle.question_ids.length === 0) {
+  if (questionsError) {
+    return (
+      <div className="min-h-screen bg-gradient-hero flex flex-col items-center justify-center px-5 text-center">
+        <h2 className="text-xl font-bold font-display text-foreground mb-2">Não foi possível carregar as perguntas</h2>
+        <button onClick={retryQuestions} className="w-full max-w-sm py-3 rounded-xl bg-gradient-primary text-primary-foreground font-bold mb-3">Tentar Novamente</button>
+        <button onClick={() => navigate('/battle')} className="text-sm text-muted-foreground underline">Voltar</button>
+      </div>
+    );
+  }
+
+  if (!battle || battle.question_ids.length === 0 || questionsLoading) {
     return (
       <div className="min-h-screen bg-gradient-hero flex items-center justify-center">
         <Loader2 size={32} className="text-primary animate-spin" />
@@ -292,7 +303,7 @@ export default function BattleGamePage() {
     );
   }
 
-  const q = getQuestionById(battle.question_ids[currentIndex]);
+  const q = getQuestionById(questions, battle.question_ids[currentIndex]);
   if (!q) return null;
   const optionLetters = ['A', 'B', 'C', 'D'];
 

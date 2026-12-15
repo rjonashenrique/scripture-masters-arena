@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, Crown, Users, Loader2, Skull, Copy } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { generateBattleCode, selectBattleQuestions } from '@/lib/battleUtils';
+import { loadQuestions } from '@/lib/questionContent';
 import { useAuth } from '@/contexts/AuthContext';
 import { useProfile } from '@/hooks/useProfile';
 import { toast } from 'sonner';
@@ -65,7 +66,14 @@ export default function BattleRoyaleLobbyPage() {
     if (!user) return;
     setLoading(true);
     const code = generateBattleCode();
-    const questionIds = selectBattleQuestions(30);
+    let questionIds: number[];
+    try {
+      questionIds = selectBattleQuestions(await loadQuestions(), 30);
+    } catch {
+      toast.error('Não foi possível carregar as perguntas');
+      setLoading(false);
+      return;
+    }
 
     const { data, error } = await supabase.from('battle_royale_rooms').insert({
       code,

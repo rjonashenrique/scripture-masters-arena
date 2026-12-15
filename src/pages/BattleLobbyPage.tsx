@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { ArrowLeft, Swords, Copy, Users, Loader2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { generateBattleCode, selectBattleQuestions } from '@/lib/battleUtils';
+import { loadQuestions } from '@/lib/questionContent';
 import { toast } from 'sonner';
 
 export default function BattleLobbyPage() {
@@ -22,7 +23,14 @@ export default function BattleLobbyPage() {
     localStorage.setItem('bqm_name', playerName.trim());
 
     const code = generateBattleCode();
-    const questionIds = selectBattleQuestions(10);
+    let questionIds: number[];
+    try {
+      questionIds = selectBattleQuestions(await loadQuestions(), 10);
+    } catch {
+      toast.error('Não foi possível carregar as perguntas');
+      setLoading(false);
+      return;
+    }
 
     const { data, error } = await supabase.from('battles').insert({
       code,

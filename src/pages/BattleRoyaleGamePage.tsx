@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Clock, CheckCircle2, XCircle, Skull, Users, Trophy, Loader2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { getQuestionById } from '@/lib/battleUtils';
+import { useQuizQuestions } from '@/hooks/useQuizQuestions';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 
@@ -20,6 +21,7 @@ export default function BattleRoyaleGamePage() {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
+  const { questions, loading: questionsLoading, error: questionsError, retry: retryQuestions } = useQuizQuestions();
 
   const [room, setRoom] = useState<RoomRow | null>(null);
   const [players, setPlayers] = useState<PlayerRow[]>([]);
@@ -81,7 +83,7 @@ export default function BattleRoyaleGamePage() {
 
   // Timer
   useEffect(() => {
-    if (!room || room.status !== 'playing' || showResult || eliminated || waitingNext) return;
+    if (!room || room.status !== 'playing' || showResult || eliminated || waitingNext || questionsLoading || questionsError) return;
     setTimeLeft(15);
     const interval = setInterval(() => {
       setTimeLeft(prev => {
@@ -94,7 +96,7 @@ export default function BattleRoyaleGamePage() {
       });
     }, 1000);
     return () => clearInterval(interval);
-  }, [myQuestion, room?.status, showResult, eliminated, waitingNext]);
+  }, [myQuestion, room?.status, showResult, eliminated, waitingNext, questionsLoading, questionsError]);
 
   const handleTimeout = useCallback(() => {
     if (showResult || eliminated) return;
@@ -114,7 +116,7 @@ export default function BattleRoyaleGamePage() {
 
   const handleSelect = (optionIndex: number) => {
     if (showResult || !room || eliminated) return;
-    const q = getQuestionById(room.question_ids[myQuestion]);
+    const q = getQuestionById(questions, room.question_ids[myQuestion]);
     if (!q) return;
     const correct = optionIndex === q.correct;
     setSelected(optionIndex);
@@ -134,8 +136,18 @@ export default function BattleRoyaleGamePage() {
     }
   };
 
+  if (questionsError) {
+    return (
+      <div className="min-h-screen bg-gradient-hero flex flex-col items-center justify-center px-5 text-center">
+        <h2 className="text-xl font-bold font-display text-foreground mb-2">Não foi possível carregar as perguntas</h2>
+        <button onClick={retryQuestions} className="w-full max-w-sm py-3 rounded-xl bg-gradient-primary text-primary-foreground font-bold mb-3">Tentar Novamente</button>
+        <button onClick={() => navigate('/battle-royale')} className="text-sm text-muted-foreground underline">Voltar</button>
+      </div>
+    );
+  }
+
   // Loading
-  if (!room || !room.question_ids.length) {
+  if (!room || !room.question_ids.length || questionsLoading) {
     return (
       <div className="min-h-screen bg-gradient-hero flex items-center justify-center">
         <Loader2 size={32} className="text-destructive animate-spin" />
@@ -240,7 +252,7 @@ export default function BattleRoyaleGamePage() {
     );
   }
 
-  const q = getQuestionById(room.question_ids[myQuestion]);
+  const q = getQuestionById(questions, room.question_ids[myQuestion]);
   if (!q) return null;
   const optionLetters = ['A', 'B', 'C', 'D'];
 
